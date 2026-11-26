@@ -559,6 +559,7 @@ function renderMsgs(){
   if(LIVE)reqBanner(box);
   (function(){const n=cur.show||80,L=cur.msgs;if(L.length<=n)return L;const b=document.createElement('button');b.className='btn off';b.textContent='Show earlier messages';b.style.cssText='align-self:center;margin:6px 0';b.onclick=()=>{cur.show=n+80;const h0=box.scrollHeight;renderMsgs();box.scrollTop=box.scrollHeight-h0};box.appendChild(b);return L.slice(-n)})().forEach(m=>{
     {const dk=m.t.toDateString();if(box.__ld!==dk){box.__ld=dk;if(window.zvDaySep)box.appendChild(zvDaySep(m.t))}}
+    if(m.type==='sys'){const sy=document.createElement('div');sy.className='zvsys';sy.textContent=m.text;box.appendChild(sy);return}
     const d=document.createElement('div');d.className='b '+(m.in?'in':'me')+(m.type==='deleted'?' del':'');
     let h='';
     if(m.in&&m.from)h+='<div class="sender">'+m.from+'</div>';
@@ -1061,7 +1062,7 @@ function renderSettings(){
   const pick=(t,k,list)=>info(t,S[k],()=>opts(t,list.map(x=>({t:x,fn:()=>{S[k]=x;saveS();renderSettings()}})),S[k]));
   grp('Appearance',[themeRow()]);
   grp('Account',[info('Name',P.name,editSheet),info('Username','@'+P.username,editSheet),info('Phone number',P.phone),info('Gmail',P.email)]);
-  grp('Notifications',[tog('Message notifications','notif'),tog('Sound','sound',()=>{if(S.sound)beep()}),tog('Vibration','vib',()=>{if(S.vib&&navigator.vibrate)navigator.vibrate(30)}),tog('Show message preview','preview')]);
+  grp('Notifications',[tog('Message notifications','notif',()=>{if(window.zvPush)zvPush.sync()}),tog('Sound','sound',()=>{if(S.sound)beep()}),tog('Vibration','vib',()=>{if(S.vib&&navigator.vibrate)navigator.vibrate(30)}),tog('Show message preview','preview')]);
   grp('Privacy and security',[window.zvFindRow?zvFindRow(info,opts):pick('Who can find me by number','find',['Everyone','My contacts','Nobody']),tog('Read receipts','receipts'),info('Blocked contacts',String(blockedCount()),blockedSheet)]);
   if(window.zvSecurityGroups)zvSecurityGroups(grp,info,tog,opts);
   const sr=h('div','st-row col');sr.appendChild(h('div','st-n','Text size'));
@@ -1071,7 +1072,7 @@ function renderSettings(){
   sr.append(sl,pv);
   grp('Chats',[sr,tog('Enter key sends message','enterSend')]);
   grp('Data and storage',[pick('Auto-download media','dl',['Wi-Fi only','Wi-Fi and mobile','Never']),info('Clear cache',cacheMB.toFixed(1)+' MB',()=>{if(!cacheMB){toast('Cache is already empty');return}ask('Clear cache?','Temporary files are removed. Your chats and media stay safe.','Clear cache',()=>{cacheMB=0;renderSettings();toast('Cache cleared')})})]);
-  grp('About',[info('Version','Zyvorli 0.9'),info('Connection check',LIVE?'Run test':'Demo mode',LIVE?connCheck:null)]);
+  grp('About',[info('Version','Zyvorli 1.0'),info('Connection check',LIVE?'Run test':'Demo mode',LIVE?connCheck:null)]);
 }
 applyS();renderNavAv();updateBadges();
 async function connCheck(){
@@ -1111,7 +1112,7 @@ function saveSeen(){if(RT.uid)LS.set('zv_seen_'+RT.uid,SEEN)}
 function setFlag(c,k,v){if(!LIVE||!c.uid)return;const f=FL[c.uid]||(FL[c.uid]={});if(v)f[k]=v;else delete f[k];saveFl()}
 function markCut(c,k){if(!LIVE||!c.uid)return;const last=c.msgs.length?c.msgs[c.msgs.length-1].t.getTime():Date.now();setFlag(c,k,last)}
 function toMsg(r,me){
-  const m={id:r.id,in:r.sender===me?0:1,type:'text',text:r.body,t:new Date(r.created_at),st:r.read_at?'read':'sent'};
+  const m={id:r.id,in:r.sender===me?0:1,type:'text',text:r.body,t:new Date(r.created_at),st:r.read_at?'read':'sent',reply:r.reply_to||null};
   m.peer=r.sender===me?r.recipient:r.sender;if(r.edited_at)m.edited=1;
   if(r.deleted_at){m.type='deleted';m.text='This message was deleted'}else if(typeof r.body==='string'&&r.body.indexOf('e2e1:')===0){m.enc=1;m.raw=r.body;m.text='Decrypting…'}
   if(r.call_status){m.type='call';m.ck=r.call_kind;m.cs=r.call_status;m.cd=r.call_dur||0}
@@ -1182,14 +1183,14 @@ function saveCache(rows,blocked){
   blocked.forEach(id=>{if(RT.prof[id])prof[id]=RT.prof[id]});
   LS.set('zv_cache_'+RT.uid,{rows:rows.slice(-300),blocked:Array.from(blocked),prof:prof});
 }
-function zvWipe(){try{Object.keys(localStorage).forEach(function(k){if(/^zv_(cache|urls|hid|known|addr)_/.test(k))localStorage.removeItem(k)})}catch(e){}}
+function zvWipe(){try{Object.keys(localStorage).forEach(function(k){if(/^zv_(cache|urls|hid|known|addr|gcache|seen|push_ep)_/.test(k))localStorage.removeItem(k)})}catch(e){}}
 async function loadChats(){
   if(!LIVE||!A.user)return;
   if(RT.loading){RT.again=true;return}
   RT.loading=true;RT.lastLoad=Date.now();const me=A.user.id;
   try{
     const res=await Promise.all([
-      sb.from('messages').select('id,sender,recipient,body,created_at,read_at,att_path,att_name,att_type,att_size,att_dur,call_kind,call_status,call_dur,edited_at,deleted_at').or('sender.eq.'+me+',recipient.eq.'+me).order('created_at',{ascending:false}).limit(500),
+      sb.from('messages').select('id,sender,recipient,body,created_at,read_at,att_path,att_name,att_type,att_size,att_dur,call_kind,call_status,call_dur,edited_at,deleted_at,reply_to').or('sender.eq.'+me+',recipient.eq.'+me).order('created_at',{ascending:false}).limit(500),
       sb.from('blocks').select('blocked')
     ]);
     const mr=res[0],br=res[1];
@@ -1304,7 +1305,7 @@ function prefetchThumbs(){
   list.slice(-40).forEach(function(p){attSign(p)});
 }
 function lightbox(src){
-  const o=el('div');o.style.cssText='position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:12px';
+  const o=el('div');o.className='zvlb';o.style.cssText='position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:12px';
   const i=el('img');i.src=src;i.style.cssText='max-width:100%;max-height:100%;border-radius:8px';o.appendChild(i);
   o.onclick=function(){o.remove()};document.body.appendChild(o);
 }
@@ -1460,6 +1461,7 @@ function shrink(file){
   });
 }
 async function sendAttach(file,extra){
+  if(cur&&cur.gid)return window.zvGroupAttach(file,extra);
   const c=cur;if(!c||!c.uid||c.blocked||!A.user)return;
   if(file.size>10*1048576){toast('That file is too big. The limit is 10 MB.');return}
   const blob=extra&&extra.dur?file:await shrink(file);
@@ -1492,12 +1494,14 @@ async function sendAttach(file,extra){
   if(cur===c)renderMsgs();renderList();
 }
 async function sendLive(text){
+  if(cur&&cur.gid)return window.zvGroupSend(text);
   const c=cur;if(!c||!c.uid||c.blocked)return;
   if(!phoneDigits(P&&P.phone)){toast('Add your mobile number first: Profile, then Edit Info.');return}
   const m={id:uuid(),in:0,type:'text',text:text,t:now(),st:'sending'};
+  m.reply=window.zvRP?zvRP.take():null;
   c.msgs.push(m);bump(c);$('ta').value='';grow();syncBtn();renderMsgs();
   let r;
-  try{r=await zvInsertText(m.id,c.uid,text)}
+  try{r=await zvInsertText(m.id,c.uid,text,m.reply)}
   catch(e){r={error:e}}
   if(r.error){
     const i=c.msgs.indexOf(m);if(i>-1)c.msgs.splice(i,1);
@@ -1648,7 +1652,7 @@ function openSheetLive(){
   const c=el('div','row flat');c.style.cursor='pointer';
   c.innerHTML='<div class="av" style="background:var(--accent)">+</div><div class="grow"><div class="name">New message</div><div class="last">Find a friend by mobile number, @username or Gmail</div></div>';
   c.onclick=()=>{closeSheet();openSearch()};box.appendChild(c);
-  const hn=el('div','hint','Groups are coming soon');hn.style.textAlign='left';box.appendChild(hn);
+  if(window.zvGroupRows)zvGroupRows(box);
   $('sheet').classList.add('on');
 }
 async function startLive(){
@@ -2057,6 +2061,7 @@ function showUI(){
   q('zcFlip').hidden=C.kind!=='video';
   q('zcMute').classList.remove('on');q('zcMute').innerHTML='<i>'+ic('zmic')+'</i><span>Mute</span>';
   q('zcCam').classList.remove('on');q('zcCam').innerHTML='<i>'+ic('zvideo')+'</i><span>Camera</span>';
+  history.pushState&&0;
 }
 function hideUI(){const d=q('zcall');if(d){d.classList.remove('on','rv','lv','live','weak','vid','ringing-in');const r=q('zcRv'),l=q('zcLv');r.srcObject=null;l.srcObject=null}}
 
@@ -2517,7 +2522,7 @@ function init(){
   if(A.user&&RT.uid){try{sub();joinFromLink()}catch(e){}}   /* already signed in when this loaded */
   window.zcBtnState();
 }
-window.zvCalls={start:startCall,get active(){return C},init:init,_test:{onCallRow:onCallRow,onCallUpd:onCallUpd,onSignal:onSignal,sub:sub}};
+window.zvCalls={start:startCall,check:checkRinging,get active(){return C},init:init,_test:{onCallRow:onCallRow,onCallUpd:onCallUpd,onSignal:onSignal,sub:sub}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 
@@ -2730,7 +2735,7 @@ window.zvDecChats=function(){
 
 /* ---------- sending text (encrypts when the friend has a key) ---------- */
 const warned={};
-async function insertText(id,uid,text){
+async function insertText(id,uid,text,replyTo){
   const bytes=new TextEncoder().encode(text).length;
   if(bytes>MAXB)return {error:{message:'too long',code:'ZVLONG'}};
   if(E.state==='off'&&window.zvReady){try{await Promise.race([window.zvReady,new Promise(r=>setTimeout(r,3000))])}catch(e){}}
@@ -2743,7 +2748,8 @@ async function insertText(id,uid,text){
       else if(!warned[uid]){warned[uid]=1;toast('This friend has not updated Zyvorli yet, so this message is not end-to-end encrypted.')}
     }catch(e){}
   }
-  return sb.from('messages').insert({id:id,recipient:uid,body:body}).select('created_at').single();
+  const row={id:id,recipient:uid,body:body};if(replyTo)row.reply_to=replyTo;
+  return sb.from('messages').insert(row).select('created_at').single();
 }
 window.zvInsertText=insertText;
 window.zvSendErr=function(e){
@@ -2820,6 +2826,7 @@ window.zvOpened=function(c){
 function copyText(t){try{navigator.clipboard.writeText(t).then(function(){toast('Copied')},function(){toast('Could not copy')})}catch(e){toast('Could not copy')}}
 function msgMenu(m,c){
   if(!LIVE||!m||!m.id||m.st==='sending')return;
+  if(c&&c.gid&&window.zvGroupMenu)return window.zvGroupMenu(m,c);
   const L=[],txt=m.type==='text'&&!m.locked;
   if(txt)L.push({t:'Copy',fn:function(){copyText(m.text)}});
   if(!m.in&&txt&&Date.now()-m.t.getTime()<EDIT_MS)L.push({t:'Edit',fn:function(){editSheet(m,c)}});
@@ -2827,7 +2834,9 @@ function msgMenu(m,c){
   if(m.in&&m.type!=='call')L.push({t:'Report',fn:function(){reportSheet(c,m)}});
   L.push({t:'Delete for me',fn:function(){delMe(m,c)}});
   if(!m.in&&m.type!=='call'&&m.type!=='deleted')L.push({t:'Delete for everyone',danger:1,fn:function(){delAll(m,c)}});
+  if(window.zvMenuExtra)window.zvMenuExtra(m,c,L);
   opts('Message',L);
+  if(window.zvMenuAfter)window.zvMenuAfter(m,c);
 }
 function delMe(m,c){
   HID[m.id]=1;LS.set('zv_hid_'+RT.uid,HID);
@@ -2889,7 +2898,7 @@ window.zvReport=reportSheet;
 
 /* press and hold */
 window.zvBubble=function(m,d,c){
-  if(!LIVE||!c||!c.uid)return;
+  if(!LIVE||!c||(!c.uid&&!c.gid))return;
   d.dataset.id=m.id||'';
   let t=0,sx=0,sy=0,fired=false;
   const stop=function(){clearTimeout(t)};
@@ -2903,6 +2912,7 @@ window.zvBubble=function(m,d,c){
 /* ---------- chat menu (the three dots) ---------- */
 function chatMenu(){
   const c=cur;if(!c)return;
+  if(c.gid&&window.zvGroupMenuTop)return window.zvGroupMenuTop(c);
   const L=[];
   if(LIVE&&c.uid){
     L.push({t:'Search in chat',fn:function(){searchChat(c)}});
@@ -3110,6 +3120,9 @@ document.addEventListener('DOMContentLoaded',function(){});
 const dots=document.querySelector('#chat .bar [data-ic="dots"]');
 if(dots&&dots.parentNode)dots.parentNode.onclick=function(){chatMenu()};
 window.zvMsgMenu=msgMenu;
+window.zvForward=forwardSheet;
+window.zvSearchChat=searchChat;
+window.zvHide=function(id){HID[id]=1;LS.set('zv_hid_'+RT.uid,HID)};
 window.zvChatMenu=chatMenu;
 })();
 
@@ -3487,6 +3500,1050 @@ window.zvOnLogout=async function(){
 };
 try{const f=localStorage.getItem('zv_flash');if(f){localStorage.removeItem('zv_flash');setTimeout(function(){toast(f)},1500)}}catch(e){}
 window.zvSec=SEC;
+})();
+
+</script>
+<script>
+/* ===== Zyvorli v1.0: phone alerts (Web Push), tap-to-open, back button ===== */
+(function(){
+'use strict';
+const q=id=>document.getElementById(id);
+const CFGv=window.ZV_CONFIG||{};
+const VAPID=CFGv.vapidPublic||'';
+const UA=navigator.userAgent||'';
+const IOS=/iphone|ipad|ipod/i.test(UA)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+const SUPPORTED='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+let busy=null;
+
+function b64ToU8(s){
+  const p='='.repeat((4-s.length%4)%4),b=(s+p).replace(/-/g,'+').replace(/_/g,'/'),r=atob(b),o=new Uint8Array(r.length);
+  for(let i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o;
+}
+function u8ToB64Url(buf){
+  const a=new Uint8Array(buf);let s='';for(let i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function key(){return 'zv_push_ep_'+(RT.uid||(A.user&&A.user.id)||'')}
+function deviceName(){
+  const m=/(iPhone|iPad|Android[^;)]*|Windows|Macintosh|Linux)/.exec(UA);return (m?m[1]:'Browser').slice(0,40);
+}
+
+/* what the person should see in Settings */
+function status(){
+  if(!SUPPORTED)return IOS&&!STANDALONE?'ios':'unsupported';
+  if(IOS&&!STANDALONE)return 'ios';
+  if(!VAPID)return 'unset';
+  if(Notification.permission==='denied')return 'blocked';
+  if(Notification.permission!=='granted')return 'off';
+  if(!S.notif)return 'muted';
+  return localStorage.getItem(key())?'on':'pending';
+}
+const TEXT={
+  on:'On. You get alerts for messages, calls and missed calls even when Zyvorli is closed.',
+  pending:'Turning on…',
+  off:'Off. Tap to turn on alerts for messages and calls.',
+  muted:'Off in Message notifications.',
+  blocked:'Blocked in your phone settings. Allow notifications for Zyvorli there, then come back.',
+  ios:'On iPhone: tap Share, then Add to Home Screen, and open Zyvorli from there. Then turn alerts on.',
+  unsupported:'This browser cannot show alerts when closed. Use Chrome or Edge on Android.',
+  unset:'Alerts are not set up on the server yet.'
+};
+
+/* make sure this phone is registered with the server */
+async function ensure(force){
+  if(busy&&!force)return busy;
+  busy=(async function(){
+    if(!SUPPORTED||!VAPID||!LIVE||!A.user)return false;
+    if(Notification.permission!=='granted'||!S.notif)return false;
+    try{
+      const reg=await navigator.serviceWorker.ready;
+      let sub=await reg.pushManager.getSubscription();
+      if(sub){
+        /* a subscription made with another key cannot work: replace it */
+        const ak=sub.options&&sub.options.applicationServerKey;
+        if(ak&&u8ToB64Url(ak)!==VAPID){try{await sub.unsubscribe()}catch(e){}sub=null}
+      }
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToU8(VAPID)});
+      const j=sub.toJSON(),k=key(),last=localStorage.getItem(k);
+      const stamp=last?JSON.parse(last):null;
+      if(!stamp||stamp.ep!==j.endpoint||Date.now()-stamp.t>6*864e5||force){
+        const r=await sb.rpc('save_push_subscription',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:deviceName()});
+        if(r.error)return false;
+        localStorage.setItem(k,JSON.stringify({ep:j.endpoint,t:Date.now()}));
+      }
+      return true;
+    }catch(e){return false}
+  })();
+  const b=busy;b.then(function(){busy=null},function(){busy=null});return b;
+}
+async function enable(){
+  if(status()==='ios'){toast(TEXT.ios);return false}
+  if(!SUPPORTED){toast(TEXT.unsupported);return false}
+  if(!VAPID){toast(TEXT.unset);return false}
+  let p=Notification.permission;
+  if(p==='denied'){toast(TEXT.blocked);return false}
+  if(p!=='granted'){try{p=await Notification.requestPermission()}catch(e){p='denied'}}
+  if(p!=='granted'){toast('Alerts stay off. You can turn them on in Settings.');return false}
+  S.notif=1;try{if(typeof saveS==='function')saveS()}catch(e){}
+  const ok=await ensure(true);
+  toast(ok?'Alerts are on':'Could not turn on alerts. Check your internet and try again.');
+  hideBar();return ok;
+}
+async function disable(silent){
+  try{
+    if(!SUPPORTED)return;
+    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+    if(sub){
+      const ep=sub.endpoint;
+      try{await sb.rpc('remove_push_subscription',{p_endpoint:ep})}catch(e){}
+      try{await sub.unsubscribe()}catch(e){}
+    }
+    try{localStorage.removeItem(key())}catch(e){}
+  }catch(e){}
+}
+function sync(){
+  if(!S.notif)disable(true);
+  else if(Notification.permission==='granted')ensure(true);
+  else if(S.notif!==0)enable();
+}
+
+/* a quiet banner at the top of the chat list */
+function bar(){
+  let b=q('zvPushBar');if(b)return b;
+  b=document.createElement('div');b.id='zvPushBar';
+  b.style.cssText='display:none;margin:8px 12px 2px;padding:12px 14px;border-radius:16px;background:var(--glass);border:1px solid var(--line);align-items:center;gap:10px';
+  b.innerHTML='<div style="flex:1;font-size:14px;line-height:1.35"><b>Never miss a message or call</b><div class="last" style="white-space:normal;margin-top:2px" id="zvPushTxt"></div></div><button class="btn" id="zvPushGo" style="padding:9px 14px">Turn on</button><button id="zvPushX" aria-label="Dismiss" style="padding:6px 8px">✕</button>';
+  const rows=q('rows');if(rows&&rows.parentNode)rows.parentNode.insertBefore(b,rows);
+  q('zvPushGo').onclick=function(){if(status()==='ios'){toast(TEXT.ios);return}enable()};
+  q('zvPushX').onclick=function(){try{localStorage.setItem('zv_push_dismiss',String(Date.now()))}catch(e){}hideBar()};
+  return b;
+}
+function hideBar(){const b=q('zvPushBar');if(b)b.style.display='none'}
+function maybeBar(){
+  if(!LIVE||!A.user||!VAPID)return;
+  const s=status();
+  if(s==='on'||s==='muted'||s==='unsupported'||s==='unset'||s==='blocked'){hideBar();return}
+  try{const d=+localStorage.getItem('zv_push_dismiss')||0;if(Date.now()-d<3*864e5)return}catch(e){}
+  const b=bar();q('zvPushTxt').textContent=s==='ios'?TEXT.ios:'Get alerts on your phone when someone messages or calls you, even when Zyvorli is closed.';
+  q('zvPushGo').style.display=s==='ios'?'none':'';
+  b.style.display='flex';
+}
+
+/* rows for Settings */
+window.zvPushRows=function(info){
+  const rows=[];
+  const r=info('Alerts when the app is closed',TEXT[status()]||'',function(){
+    const s=status();
+    if(s==='off'||s==='pending')enable().then(function(){if(typeof renderSettings==='function')renderSettings()});
+    else toast(TEXT[s]||'');
+  });
+  rows.push(r);
+  if(status()==='on'){
+    rows.push(info('Send me a test alert','Shows an alert now, so you can check it works',function(){
+      navigator.serviceWorker.ready.then(function(reg){
+        return reg.showNotification('Zyvorli',{body:'Alerts work on this phone.',icon:'icon-192.png',badge:'favicon.png',tag:'zv-test',vibrate:[150,80,150]});
+      }).catch(function(){toast('Could not show an alert.')});
+    }));
+  }
+  return rows;
+};
+window.zvPush={status:status,enable:enable,disable:disable,ensure:ensure,sync:sync,maybeBar:maybeBar,TEXT:TEXT};
+
+/* ---------- tapping an alert ---------- */
+function closeTag(tag){
+  try{navigator.serviceWorker.ready.then(function(r){return r.getNotifications({tag:tag}).then(function(l){l.forEach(function(n){n.close()})})}).catch(function(){})}catch(e){}
+}
+function whenReady(fn){
+  let n=0;
+  const t=setInterval(function(){
+    n++;
+    if(n>60){clearInterval(t);return}
+    if(A.user&&RT.uid&&!RT.loading&&typeof chats!=='undefined'){clearInterval(t);fn()}
+  },250);
+}
+function openFromAlert(d){
+  if(!d)return;
+  whenReady(function(){
+    try{closeLayers(true)}catch(e){}
+    if(d.k==='ring'){
+      if(window.zvCalls&&zvCalls.check&&!zvCalls.active)zvCalls.check();
+      return;
+    }
+    if(d.k==='group'&&d.gid){const c=chats.find(function(x){return x.gid===d.gid});if(c)openChat(c);return}
+    if(d.uid){const c=chats.find(function(x){return x.uid===d.uid})||chatFor(d.uid);if(c)openChat(c)}
+  });
+}
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('message',function(ev){
+    const m=ev.data||{};
+    if(m.zv==='open')openFromAlert(m.d);
+    else if(m.zv==='resub')ensure(true);
+  });
+}
+(function(){
+  const m=/[#&]zvn=([^&]+)/.exec(location.hash||'');
+  if(!m)return;
+  try{const d=JSON.parse(decodeURIComponent(m[1]));history.replaceState(null,'',location.href.split('#')[0]);openFromAlert(d)}catch(e){}
+})();
+
+/* ---------- Back button: go back one step, never close the app by accident ---------- */
+function closeLayers(all){
+  let n=0;
+  for(let i=0;i<8;i++){const l=closeTop();if(!l)break;n++;if(!all)break}
+  return n;
+}
+function closeTop(){
+  const lb=document.querySelector('.zvlb');
+  if(lb){lb.remove();return 'photo'}
+  const jn=q('zcJoin');if(jn&&jn.classList.contains('on')){jn.classList.remove('on');return 'join'}
+  const cm=q('zcMenu');if(cm&&cm.classList.contains('on')){cm.classList.remove('on');return 'menu'}
+  const zc=q('zcall');if(zc&&zc.classList.contains('on'))return 'call';
+  const sh=q('sheet');if(sh&&sh.classList.contains('on')){closeSheet();return 'sheet'}
+  if(typeof sel!=='undefined'&&sel.size){clearSel();return 'select'}
+  const se=q('search');if(se&&se.classList.contains('on')){closeSearch();return 'search'}
+  const ch=q('chat');if(ch&&ch.classList.contains('on')){back();return 'chat'}
+  if(typeof viewArch!=='undefined'&&viewArch){viewArch=false;renderList();return 'archive'}
+  if(typeof TAB!=='undefined'&&TAB!=='chats'&&q('rows')){nav('chats');return 'tab'}
+  return null;
+}
+let armed=false,exitAt=0,armedOnce=false;
+function arm(){
+  if(armed)return;
+  try{history.pushState({zv:1},'',location.href);armed=true}catch(e){}
+}
+function onPop(){
+  if(!armed)return;           /* not ours */
+  armed=false;
+  const l=closeTop();
+  if(l==='call'){toast('End the call to go back');arm();return}
+  if(l){arm();return}
+  if(Date.now()-exitAt<2200){history.back();return}   /* second press: really leave */
+  exitAt=Date.now();toast('Press back again to exit');arm();
+}
+window.addEventListener('popstate',onPop);
+/* history entries only count after the person has touched the screen */
+function firstTouch(){
+  if(armedOnce)return;armedOnce=true;
+  try{history.replaceState({zv:0},'',location.href)}catch(e){}
+  arm();
+  document.removeEventListener('pointerup',firstTouch,true);document.removeEventListener('keydown',firstTouch,true);
+}
+document.addEventListener('pointerup',firstTouch,true);
+document.addEventListener('keydown',firstTouch,true);
+window.zvBack={closeTop:closeTop,closeLayers:closeLayers,arm:arm,_pop:onPop};
+
+/* ---------- wiring ---------- */
+(function(){
+  const oc=window.openChat;
+  window.openChat=function(c){
+    const r=oc.apply(this,arguments);
+    try{if(c&&c.uid)closeTag('zv-'+c.uid);else if(c&&c.gid)closeTag('zv-g-'+c.gid)}catch(e){}
+    return r;
+  };
+  const ol=window.zvOnLogout;
+  window.zvOnLogout=async function(){
+    try{await disable(true)}catch(e){}
+    return ol?ol.apply(this,arguments):undefined;
+  };
+  const sl=window.startLive;
+  window.startLive=function(){
+    const r=sl.apply(this,arguments);
+    setTimeout(function(){try{ensure();maybeBar()}catch(e){}},2500);
+    return r;
+  };
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible'){closeTag('zv-call');if(A.user)setTimeout(function(){ensure()},800)}
+  });
+  if(A.user&&RT.uid)setTimeout(function(){ensure();maybeBar()},2500);
+})();
+})();
+
+</script>
+<script>
+/* ===== Zyvorli v1.0: groups and channels, replies, reactions, chat backup ===== */
+(function(){
+'use strict';
+const q=id=>document.getElementById(id);
+const COLS='id,group_id,sender,body,sys,created_at,edited_at,deleted_at,reply_to,att_path,att_name,att_type,att_size,att_dur';
+const EMO=['👍','❤️','😂','😮','😢','🙏'];
+const G={list:{},busy:false,again:false,ch:null,t:0,uid:null};
+const RX={m:{},busy:false,t:0};
+const EDIT_MS=15*60*1000;
+let joinCode=null;
+
+/* ---------- small helpers ---------- */
+function me(){return A.user&&A.user.id}
+function nameOf(uid){
+  if(uid===me())return 'You';
+  const p=RT.prof[uid];return (RT.alias&&RT.alias[uid])||(p&&p.name)||'Zyvorli user';
+}
+function css(){
+  const st=document.createElement('style');
+  st.textContent=[
+    '.zvq{border-left:3px solid #ffffff99;background:#00000026;border-radius:10px;padding:4px 8px;margin:0 0 5px;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden}',
+    '.zvq b{display:block;font-size:11px;opacity:.9}',
+    '.zvq span{display:block;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}',
+    '.zvrx{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0}',
+    '.zvrx button{border:1px solid #ffffff40;background:#00000026;border-radius:12px;padding:1px 7px;font-size:12px;color:inherit;min-height:24px}',
+    '.zvrx button.me{background:#ffffff33;border-color:#ffffffaa}',
+    '.zvsys{align-self:center;text-align:center;font-size:12px;color:var(--muted);margin:6px 18px;max-width:86%}',
+    '#zvReply{position:absolute;left:12px;right:12px;z-index:6;display:none;align-items:center;gap:8px;padding:8px 10px;border-radius:16px;font-size:13px}',
+    '#zvReply .t{flex:1;min-width:0;border-left:3px solid var(--accent);padding-left:8px}',
+    '#zvReply b{display:block;font-size:12px}',
+    '#zvReply span{display:block;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#zvReply button{min-width:34px;min-height:34px;font-size:18px}',
+    '#zvRO{position:absolute;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));padding:12px;text-align:center;z-index:5;display:none;justify-content:center;gap:10px;align-items:center;font-size:14px;border-radius:22px}',
+    '.zvrxp{display:flex;justify-content:space-between;gap:4px;margin:0 0 10px}',
+    '.zvrxp button{font-size:26px;padding:6px 8px;border-radius:14px;background:#ffffff14;flex:1}',
+    '.zvrxp button.on{background:var(--accent)}',
+    '.zvmem .role{font-size:11px;opacity:.7;margin-left:6px}',
+    '.zvpick{max-height:30vh;overflow:auto}'
+  ].join('\n');
+  document.head.appendChild(st);
+}
+css();
+function note(title,text){
+  $('sh').textContent=title;const box=$('disc');box.innerHTML='';
+  const t=el('div','last',text);t.style.whiteSpace='normal';box.appendChild(t);
+  const b=el('button','btn','OK');b.style.cssText='width:100%;padding:12px;margin-top:12px';b.onclick=closeSheet;box.appendChild(b);
+  $('sheet').classList.add('on');
+}
+function inviteUrl(code){return location.href.split('#')[0].split('?')[0]+'#join='+code}
+function shareText(c,code){
+  const url=inviteUrl(code),txt='Join '+(c.kind==='channel'?'the channel ':'the group ')+c.name+' on Zyvorli: '+url;
+  if(navigator.share){navigator.share({title:'Zyvorli',text:txt}).catch(function(){});return}
+  try{navigator.clipboard.writeText(txt).then(function(){toast('Invite link copied')},function(){toast(url)})}catch(e){toast(url)}
+}
+function errText(e){
+  const m=String((e&&e.message)||'').toLowerCase();
+  if(/too many|limit/.test(m))return 'You are doing that too often. Try again later.';
+  if(/slow down/.test(m))return 'You are sending too fast. Wait a moment.';
+  if(/full/.test(m))return 'This group is full.';
+  if(/not allowed|only admins|only the/.test(m))return 'You are not allowed to do that.';
+  if(/two-step/.test(m))return 'Two-step verification is needed. Log in again.';
+  return 'That did not work. Check your connection and try again.';
+}
+const canPost=c=>!!c&&(c.kind!=='channel'||c.role==='owner'||c.role==='admin');
+const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin');
+
+/* ---------- loading groups ---------- */
+function gMsg(r,uid){
+  const m={id:r.id,in:r.sender===uid?0:1,type:'text',text:r.body,t:new Date(r.created_at),st:'sent',sender:r.sender,gid:r.group_id};
+  m.from=r.sender===uid?null:nameOf(r.sender);
+  m.reply=r.reply_to||null;
+  if(r.sys){m.type='sys';m.in=0;m.from=null;return m}
+  if(r.deleted_at){m.type='deleted';m.text='This message was deleted';return m}
+  if(r.edited_at)m.edited=1;
+  if(r.att_path){m.type='att';m.path=r.att_path;m.name=r.att_name||'File';m.mime=r.att_type||'application/octet-stream';m.bytes=r.att_size||0;m.dur=r.att_dur||0;m.text=''}
+  return m;
+}
+function seenKey(c){return 'g'+c.gid}
+function recount(c){
+  const seen=SEEN[seenKey(c)]||0,uid=me();
+  c.unread=(cur===c)?0:c.msgs.filter(function(m){return m.in&&m.type!=='sys'&&m.t.getTime()>seen}).length;
+  void uid;
+}
+function seenG(c){
+  const l=c.msgs.filter(function(m){return m.in}).slice(-1)[0];
+  if(l){SEEN[seenKey(c)]=Math.max(SEEN[seenKey(c)]||0,l.t.getTime());saveSeen()}
+  c.unread=0;
+}
+function sortChats(){
+  chats.sort(function(a,b){const x=a.msgs.length?a.msgs[a.msgs.length-1].t.getTime():0,y=b.msgs.length?b.msgs[b.msgs.length-1].t.getTime():0;return y-x});
+}
+async function needProfiles(ids){
+  const need=ids.filter(function(i,k){return i&&ids.indexOf(i)===k&&!RT.prof[i]&&i!==me()});
+  if(!need.length)return;
+  try{const r=await sb.from('profiles').select('id,name,username').in('id',need.slice(0,200));(r.data||[]).forEach(function(p){RT.prof[p.id]=p})}catch(e){}
+}
+function cacheSave(){
+  try{
+    if(!RT.uid)return;const out={};
+    Object.keys(G.list).forEach(function(id){
+      const c=G.list[id];
+      out[id]={g:{id:id,kind:c.kind,name:c.name,about:c.about,is_public:c.isPublic,member_count:c.count},role:c.role,muted:c.muted,
+        rows:c.msgs.filter(function(m){return m.type!=='att'||m.path}).slice(-40).map(function(m){return {id:m.id,group_id:id,sender:m.sender,body:m.type==='deleted'?'':m.text,sys:m.type==='sys',created_at:m.t.toISOString(),reply_to:m.reply,att_path:m.path||null,att_name:m.name||null,att_type:m.mime||null,att_size:m.bytes||null,att_dur:m.dur||null,deleted_at:m.type==='deleted'?m.t.toISOString():null,edited_at:m.edited?m.t.toISOString():null}})};
+    });
+    LS.set('zv_gcache_'+RT.uid,out);
+  }catch(e){}
+}
+function upsert(g,mem,rows){
+  const uid=me();
+  let c=G.list[g.id];
+  if(!c){c={id:'g'+g.id,gid:g.id,group:true,msgs:[],unread:0,who:[]};G.list[g.id]=c;chats.push(c)}
+  c.kind=g.kind;c.name=g.name;c.about=g.about||'';c.isPublic=!!g.is_public;c.count=g.member_count||0;c.role=mem.role;c.muted=!!mem.muted;c.color=colorFor(g.id);
+  if(rows){
+    const pend=c.msgs.filter(function(m){return m.st==='sending'});
+    const have=rows.map(function(r){return gMsg(r,uid)}).filter(function(m){return !(window.zvHidden&&zvHidden(m.id))});
+    const ids={};have.forEach(function(m){ids[m.id]=1});
+    const keep=c.msgs.filter(function(m){return !ids[m.id]&&m.st!=='sending'&&m.t<(have[0]?have[0].t:0)}); /* older messages we already loaded */
+    c.msgs=keep.concat(have,pend.filter(function(m){return !ids[m.id]})).sort(function(a,b){return a.t-b.t});
+  }
+  if(!c.msgs.length)c.cleared=true;
+  recount(c);
+  return c;
+}
+async function loadGroups(){
+  if(!LIVE||!A.user||!RT.uid)return;
+  if(G.busy){G.again=true;return}
+  G.busy=true;const uid=me();
+  try{
+    const mr=await sb.from('group_members').select('group_id,role,muted').eq('user_id',uid);
+    if(mr.error)throw mr.error;
+    const mem={};(mr.data||[]).forEach(function(x){mem[x.group_id]=x});
+    const ids=Object.keys(mem);
+    Object.keys(G.list).forEach(function(id){
+      if(!mem[id]){const c=G.list[id],i=chats.indexOf(c);if(i>-1)chats.splice(i,1);if(cur===c)back();delete G.list[id]}
+    });
+    if(ids.length){
+      const res=await Promise.all([
+        sb.from('groups').select('id,kind,name,about,is_public,member_count').in('id',ids),
+        sb.from('group_messages').select(COLS).in('group_id',ids).order('created_at',{ascending:false}).limit(500)
+      ]);
+      if(res[0].error)throw res[0].error;
+      const rows=(res[1].data||[]).slice().reverse();
+      await needProfiles(rows.map(function(r){return r.sender}));
+      const by={};rows.forEach(function(r){(by[r.group_id]=by[r.group_id]||[]).push(r)});
+      (res[0].data||[]).forEach(function(g){upsert(g,mem[g.id],by[g.id]||[])});
+    }
+    sortChats();cacheSave();
+  }catch(e){}
+  G.busy=false;
+  renderList();if(cur&&cur.gid){setHeader(cur);renderMsgs();setBlocked()}
+  if(G.again){G.again=false;loadGroups()}
+}
+function hydrate(){
+  try{
+    const cc=LS.get('zv_gcache_'+RT.uid,null);if(!cc)return;
+    Object.keys(cc).forEach(function(id){const x=cc[id];upsert(x.g,{role:x.role,muted:x.muted},x.rows)});
+    sortChats();renderList();
+  }catch(e){}
+}
+function setHeader(c){
+  if(!c||!c.gid)return;
+  $('cname').textContent=c.name;
+  $('cstat').textContent=c.count+(c.kind==='channel'?(c.count===1?' subscriber':' subscribers'):(c.count===1?' member':' members'));
+}
+async function fetchGroup(c){
+  try{
+    const r=await sb.from('group_messages').select(COLS).eq('group_id',c.gid).order('created_at',{ascending:false}).limit(120);
+    if(r.error)return;
+    const rows=(r.data||[]).slice().reverse();
+    await needProfiles(rows.map(function(x){return x.sender}));
+    upsert({id:c.gid,kind:c.kind,name:c.name,about:c.about,is_public:c.isPublic,member_count:c.count},{role:c.role,muted:c.muted},rows);
+    if(cur===c){seenG(c);renderMsgs()}renderList();
+  }catch(e){}
+}
+
+/* ---------- realtime ---------- */
+function later(fn,ms){return setTimeout(fn,ms)}
+function subscribe(){
+  if(!LIVE||!A.user)return;const uid=me();
+  if(G.ch){try{sb.removeChannel(G.ch)}catch(e){}G.ch=null}
+  try{
+    G.ch=sb.channel('zg-'+uid+'-'+Date.now())
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'group_messages'},function(p){onGIns(p.new)})
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'group_messages'},function(p){onGUpd(p.new)})
+      .on('postgres_changes',{event:'*',schema:'public',table:'group_members'},function(){clearTimeout(G.t);G.t=later(loadGroups,500)})
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'groups'},function(){clearTimeout(G.t);G.t=later(loadGroups,500)})
+      .on('postgres_changes',{event:'*',schema:'public',table:'reactions'},function(){clearTimeout(RX.t);RX.t=later(loadReactions,350)})
+      .subscribe();
+  }catch(e){}
+}
+async function onGIns(r){
+  if(!r||!A.user)return;const uid=me();
+  const c=G.list[r.group_id];
+  if(!c){loadGroups();return}
+  if(c.msgs.some(function(m){return m.id===r.id}))return;
+  await needProfiles([r.sender]);
+  const m=gMsg(r,uid);
+  c.msgs.push(m);c.msgs.sort(function(a,b){return a.t-b.t});bump(c);
+  if(r.sys){loadGroups()}  /* members or name may have changed */
+  if(cur===c&&document.visibilityState==='visible'){seenG(c);renderMsgs()}
+  else if(m.in&&!r.sys){c.unread=(c.unread||0)+1;if(!c.muted)notify(c)}
+  renderList();
+}
+function onGUpd(r){
+  if(!r)return;const c=G.list[r.group_id];if(!c)return;
+  const m=c.msgs.find(function(x){return x.id===r.id});if(!m)return;
+  if(r.deleted_at&&m.type!=='deleted'){m.type='deleted';m.text='This message was deleted';m.path=null}
+  else if(r.edited_at&&m.type==='text'){m.text=r.body;m.edited=1}
+  else return;
+  if(cur===c)renderMsgs();renderList();
+}
+
+/* ---------- reactions ---------- */
+async function loadReactions(){
+  if(!LIVE||!A.user||RX.busy)return;RX.busy=true;
+  try{
+    const r=await sb.from('reactions').select('msg_id,user_id,emoji').order('created_at',{ascending:false}).limit(1500);
+    if(!r.error){
+      const m={};(r.data||[]).forEach(function(x){(m[x.msg_id]=m[x.msg_id]||[]).push({u:x.user_id,e:x.emoji})});
+      RX.m=m;
+      if(cur)renderMsgs();
+    }
+  }catch(e){}
+  RX.busy=false;
+}
+async function react(m,e){
+  const uid=me();if(!uid||!m||!m.id)return;
+  const list=(RX.m[m.id]=RX.m[m.id]||[]);
+  const mine=list.findIndex(function(x){return x.u===uid});
+  const same=mine>-1&&list[mine].e===e;
+  if(mine>-1)list.splice(mine,1);
+  if(!same)list.push({u:uid,e:e});
+  if(!list.length)delete RX.m[m.id];
+  if(cur)renderMsgs();
+  let r;try{r=await sb.rpc('react',{mid:m.id,e:same?null:e})}catch(x){r={error:x}}
+  if(r.error){toast('Could not react. Check your connection.');loadReactions()}
+}
+function reactionRow(m){
+  const uid=me(),cur2=(RX.m[m.id]||[]).find(function(x){return x.u===uid});
+  const row=el('div','zvrxp');
+  EMO.forEach(function(e){
+    const b=el('button',cur2&&cur2.e===e?'on':'',e);
+    b.onclick=function(){closeSheet();react(m,e)};row.appendChild(b);
+  });
+  return row;
+}
+
+/* ---------- reply ---------- */
+const RP={cur:null,cid:null};
+function bar(){
+  let b=q('zvReply');
+  if(!b){
+    b=el('div','glass');b.id='zvReply';
+    b.innerHTML='<div class="t"><b></b><span></span></div><button aria-label="Cancel reply">✕</button>';
+    b.querySelector('button').onclick=function(){RP.cur=null;showBar()};
+    q('chat').appendChild(b);
+  }
+  return b;
+}
+function showBar(){
+  const b=bar();
+  if(!RP.cur||!cur||RP.cid!==cur.id){b.style.display='none';RP.cur=(RP.cid===(cur&&cur.id))?RP.cur:null;if(!RP.cur){b.style.display='none';return}}
+  b.querySelector('b').textContent='Replying to '+RP.cur.who;
+  b.querySelector('span').textContent=RP.cur.text;
+  b.style.display='flex';
+  const inp=q('ro')&&q('zvRO').style.display!=='none'?q('zvRO'):q('inp'),ch=q('chat').getBoundingClientRect(),ir=inp.getBoundingClientRect();
+  b.style.bottom=Math.max(60,Math.round(ch.bottom-ir.top+6))+'px';
+}
+function startReply(m,c){
+  if(!m||!m.id||m.type==='sys'||m.type==='deleted'||m.type==='call')return;
+  const orig=m.in?(m.from||c.name):'You';
+  RP.cur={id:m.id,who:orig,text:String(preview(m)||'').slice(0,100)};RP.cid=c.id;
+  showBar();setTimeout(function(){try{q('ta').focus()}catch(e){}},50);
+}
+window.zvRP={take:function(){const r=RP.cur;RP.cur=null;if(q('zvReply'))q('zvReply').style.display='none';return r?r.id:null},clear:function(){RP.cur=null;if(q('zvReply'))q('zvReply').style.display='none'}};
+function quoteBox(m,c){
+  const o=c.msgs.find(function(x){return x.id===m.reply});
+  const bx=el('div','zvq');
+  bx.appendChild(el('b',null,o?(o.in?(o.from||c.name):'You'):'Message'));
+  bx.appendChild(el('span',null,o?String(preview(o)||'').slice(0,80):'Original message'));
+  bx.onclick=function(e){
+    e.stopPropagation();
+    const t=q('msgs').querySelector('[data-id="'+m.reply+'"]');
+    if(t){t.scrollIntoView({block:'center'});t.classList.add('flash');setTimeout(function(){t.classList.remove('flash')},1700)}
+  };
+  return bx;
+}
+
+/* ---------- bubble decoration (quote + reaction chips) ---------- */
+const oldBubble=window.zvBubble;
+window.zvBubble=function(m,d,c){
+  try{
+    if(LIVE&&c&&(c.uid||c.gid)&&m.type!=='call'){
+      d.dataset.id=m.id||'';
+      if(m.reply&&m.type!=='deleted'){const sn=d.querySelector('.sender');d.insertBefore(quoteBox(m,c),sn?sn.nextSibling:d.firstChild)}
+      const rs=RX.m[m.id];
+      if(rs&&rs.length&&m.type!=='deleted'){
+        const by={};rs.forEach(function(x){(by[x.e]=by[x.e]||[]).push(x.u)});
+        const row=el('div','zvrx'),uid=me();
+        Object.keys(by).forEach(function(e){
+          const b=el('button',by[e].indexOf(uid)>-1?'me':'',e+(by[e].length>1?' '+by[e].length:''));
+          b.onclick=function(ev){ev.stopPropagation();react(m,e)};row.appendChild(b);
+        });
+        d.insertBefore(row,d.querySelector('small'));
+      }
+    }
+  }catch(e){}
+  if(oldBubble)oldBubble(m,d,c);
+};
+/* extra items in the one-to-one message menu */
+window.zvMenuExtra=function(m,c,L){
+  if(m.type!=='call')L.unshift({t:'Reply',fn:function(){startReply(m,c)}});
+};
+window.zvMenuAfter=function(m){
+  if(m.type==='call'||m.type==='deleted')return;
+  const box=$('disc');box.insertBefore(reactionRow(m),box.firstChild);
+};
+
+/* ---------- group message menu ---------- */
+window.zvGroupMenu=function(m,c){
+  if(m.st==='sending'||m.type==='sys')return;
+  const L=[],txt=m.type==='text';
+  if(m.type!=='deleted'){
+    L.push({t:'Reply',fn:function(){startReply(m,c)}});
+    if(txt)L.push({t:'Copy',fn:function(){try{navigator.clipboard.writeText(m.text).then(function(){toast('Copied')},function(){toast('Could not copy')})}catch(e){toast('Could not copy')}}});
+    if(txt&&window.zvForward)L.push({t:'Forward',fn:function(){zvForward(m)}});
+    if(!m.in&&txt&&Date.now()-m.t.getTime()<EDIT_MS)L.push({t:'Edit',fn:function(){editG(m,c)}});
+    if(m.in)L.push({t:'Report',fn:function(){reportG(m,c)}});
+  }
+  L.push({t:'Delete for me',fn:function(){
+    if(window.zvHide)zvHide(m.id);
+    const i=c.msgs.indexOf(m);if(i>-1)c.msgs.splice(i,1);
+    if(cur===c)renderMsgs();renderList();toast('Deleted for you');
+  }});
+  if(m.type!=='deleted'&&(!m.in||isAdmin(c)))L.push({t:'Delete for everyone',danger:1,fn:function(){delG(m,c)}});
+  opts('Message',L);
+  if(m.type!=='deleted'){const box=$('disc');box.insertBefore(reactionRow(m),box.firstChild)}
+};
+function delG(m,c){
+  ask('Delete for everyone?','This removes the message (and any photo or file) for everybody in '+c.name+'.','Delete for everyone',async function(){
+    let r;try{r=await sb.rpc('delete_group_message',{mid:m.id})}catch(e){r={error:e}}
+    if(r.error){toast(errText(r.error));return}
+    if(r.data){try{await sb.storage.from('attachments').remove([r.data,r.data+THUMB])}catch(e){}}
+    m.type='deleted';m.text='This message was deleted';m.path=null;m.edited=0;
+    if(cur===c)renderMsgs();renderList();toast('Message deleted');
+  });
+}
+function editG(m,c){
+  $('sh').textContent='Edit message';const box=$('disc');box.innerHTML='';
+  const t=document.createElement('textarea');t.className='fld zta';t.value=m.text;t.maxLength=4000;box.appendChild(t);
+  box.appendChild(el('div','hint','You can edit a message for 15 minutes after you send it.'));
+  const b=el('button','btn','Save');b.style.cssText='width:100%;padding:13px;margin-top:6px';
+  b.onclick=async function(){
+    const v=t.value.trim();if(!v||v===m.text){closeSheet();return}
+    b.disabled=true;let r;try{r=await sb.rpc('edit_group_message',{mid:m.id,new_body:v})}catch(e){r={error:e}}
+    b.disabled=false;
+    if(r.error){toast(/too late/i.test(r.error.message||'')?'Too late to edit this message.':'Could not edit. Check your connection.');return}
+    m.text=v;m.edited=1;closeSheet();if(cur===c)renderMsgs();renderList();
+  };
+  box.appendChild(b);$('sheet').classList.add('on');setTimeout(function(){t.focus()},250);
+}
+function reportG(m,c){
+  opts('Report this message',['Spam','Abuse or harassment','Fake account or scam','Something else'].map(function(w){return {t:w,fn:async function(){
+    let r;try{r=await sb.from('reports').insert({reported:m.sender,message_id:null,reason:w+' (in group '+c.name+')'})}catch(e){r={error:e}}
+    toast(r.error?'Could not send the report.':'Report sent. You can also leave the group.');
+  }}}));
+}
+
+/* ---------- sending in a group ---------- */
+window.zvGroupSend=async function(text){
+  const c=cur;if(!c||!c.gid||!canPost(c))return;
+  if(new TextEncoder().encode(text).length>4000){toast('That is too long. Please send it in two parts.');return}
+  const m={id:uuid(),in:0,type:'text',text:text,t:new Date(),st:'sending',sender:me(),gid:c.gid};
+  m.reply=window.zvRP.take();
+  c.msgs.push(m);bump(c);$('ta').value='';grow();syncBtn();renderMsgs();
+  let r;try{r=await sb.from('group_messages').insert({id:m.id,group_id:c.gid,body:text,reply_to:m.reply||null}).select('created_at').single()}catch(e){r={error:e}}
+  if(r.error){
+    const i=c.msgs.indexOf(m);if(i>-1)c.msgs.splice(i,1);
+    if(cur===c){renderMsgs();$('ta').value=text;grow();syncBtn()}
+    toast(/slow down/i.test(r.error.message||'')?'You are sending too fast. Wait a moment.':r.error.code==='42501'?'You cannot post here.':'Message not sent. Please check your connection and try again.');
+  }else{m.st='sent';if(r.data&&r.data.created_at)m.t=new Date(r.data.created_at);if(cur===c)renderMsgs()}
+  renderList();
+};
+window.zvGroupAttach=async function(file,extra){
+  const c=cur;if(!c||!c.gid||!A.user||!canPost(c))return;
+  if(file.size>10*1048576){toast('That file is too big. The limit is 10 MB.');return}
+  const blob=extra&&extra.dur?file:await shrink(file);
+  if(blob.size>10*1048576){toast('That file is too big. The limit is 10 MB.');return}
+  const name=((extra&&extra.name)||blob.name||file.name||'file').slice(0,120),mime=(extra&&extra.mime)||blob.type||file.type||'application/octet-stream';
+  const m={id:uuid(),in:0,type:'att',path:null,name:name,mime:mime,bytes:blob.size,t:new Date(),st:'sending',dur:(extra&&extra.dur)||0,sender:me(),gid:c.gid};
+  m.reply=window.zvRP.take();m.local=URL.createObjectURL(blob);
+  c.msgs.push(m);bump(c);if(cur===c)renderMsgs();renderList();
+  const path=A.user.id+'/'+m.id+'-'+name.replace(/[^A-Za-z0-9._-]/g,'_').slice(-80);
+  const fail=function(msg){const i=c.msgs.indexOf(m);if(i>-1)c.msgs.splice(i,1);if(cur===c)renderMsgs();renderList();toast(msg||'Could not send. Please check your connection and try again.')};
+  const thumb=await makeThumb(blob);let up;
+  try{
+    const jobs=[sb.storage.from('attachments').upload(path,blob,{contentType:mime,upsert:false})];
+    if(thumb)jobs.push(sb.storage.from('attachments').upload(path+THUMB,thumb,{contentType:'image/jpeg',upsert:false}).catch(function(){return {}}));
+    up=(await Promise.all(jobs))[0];
+  }catch(e){up={error:e}}
+  if(up.error){fail();return}
+  let r;
+  try{r=await sb.from('group_messages').insert({id:m.id,group_id:c.gid,body:'',att_path:path,att_name:name,att_type:mime,att_size:blob.size,att_dur:(extra&&extra.dur)||null,reply_to:m.reply||null}).select('created_at').single()}catch(e){r={error:e}}
+  if(r.error){try{sb.storage.from('attachments').remove([path,path+THUMB])}catch(e){}fail(r.error.code==='42501'?'You cannot post here.':null);return}
+  m.path=path;m.st='sent';if(r.data&&r.data.created_at)m.t=new Date(r.data.created_at);
+  if(cur===c)renderMsgs();renderList();
+};
+
+/* ---------- opening a group: header, composer, channel read-only bar ---------- */
+function roBar(){
+  let b=q('zvRO');
+  if(!b){b=el('div','glass');b.id='zvRO';q('chat').appendChild(b)}
+  return b;
+}
+const oldSetBlocked=window.setBlocked;
+window.setBlocked=function(){
+  oldSetBlocked();
+  const b=roBar();
+  if(cur&&cur.gid){
+    const ok=canPost(cur);
+    q('inp').style.display=ok?'':'none';q('blk').style.display='none';
+    if(ok)b.style.display='none';
+    else{
+      b.style.display='flex';b.innerHTML='';
+      b.appendChild(el('span',null,'Only admins can post in this channel'));
+      const mu=el('button','btn off',cur.muted?'Unmute':'Mute');mu.onclick=function(){muteG(cur)};b.appendChild(mu);
+    }
+  }else b.style.display='none';
+  const cb=q('zcBtn');if(cb&&cur&&cur.gid)cb.style.display='none';
+};
+const oldOpen=window.openChat;
+window.openChat=function(c){
+  if(RP.cid!==(c&&c.id))window.zvRP.clear();
+  oldOpen(c);
+  if(c&&c.gid){setHeader(c);seenG(c);renderList();fetchGroup(c);setBlocked()}
+};
+async function muteG(c){
+  const v=!c.muted;let r;try{r=await sb.rpc('mute_group',{gid:c.gid,muted:v})}catch(e){r={error:e}}
+  if(r.error){toast(errText(r.error));return}
+  c.muted=v;setBlocked();toast(v?'Muted. You will not get alerts from '+c.name:'Unmuted');
+}
+async function leaveG(c){
+  let r;try{r=await sb.rpc('leave_group',{gid:c.gid})}catch(e){r={error:e}}
+  if(r.error){toast(errText(r.error));return false}
+  const i=chats.indexOf(c);if(i>-1)chats.splice(i,1);delete G.list[c.gid];
+  if(cur===c)back();renderList();toast('You left '+c.name);return true;
+}
+window.zvGroupMenuTop=function(c){
+  const L=[{t:c.kind==='channel'?'Channel info':'Group info',fn:function(){groupInfo(c)}}];
+  L.push({t:c.muted?'Unmute':'Mute',fn:function(){muteG(c)}});
+  if(window.zvSearchChat)L.push({t:'Search in chat',fn:function(){zvSearchChat(c)}});
+  L.push({t:c.kind==='channel'?'Leave channel':'Leave group',danger:1,fn:function(){
+    ask('Leave '+c.name+'?','You will stop receiving messages. To come back you need an invite link or code'+(c.isPublic?' (or find it in public channels).':'.'),'Leave',function(){leaveG(c)});
+  }});
+  opts(c.name,L);
+};
+/* leaving from the chat list (press and hold, then delete) */
+const oldDel=window.doDelete;
+window.doDelete=function(){
+  const gs=[...sel].filter(function(c){return c.gid});
+  if(!gs.length)return oldDel();
+  gs.forEach(function(c){sel.delete(c)});
+  ask('Leave '+(gs.length>1?gs.length+' groups':gs[0].name)+'?','You will stop receiving messages from '+(gs.length>1?'them':'it')+'.','Leave',async function(){
+    for(const c of gs)await leaveG(c);
+    clearSel();if(sel.size)oldDel();
+  });
+};
+
+/* ---------- group info ---------- */
+async function groupInfo(c){
+  $('sh').textContent=c.kind==='channel'?'Channel info':'Group info';
+  const box=$('disc');box.innerHTML='';
+  const top=el('div');top.style.cssText='text-align:center;margin-bottom:10px';
+  const av=el('div','av');av.style.cssText='width:64px;height:64px;margin:0 auto 8px;background:'+c.color;av.innerHTML=ic('users');top.appendChild(av);
+  top.appendChild(el('div','name',c.name));
+  top.appendChild(el('div','last',c.count+(c.kind==='channel'?' subscribers':' members')+(c.isPublic?' · public':'')));
+  if(c.about){const a=el('div','last',c.about);a.style.cssText='white-space:normal;margin-top:6px';top.appendChild(a)}
+  box.appendChild(top);
+  const act=function(label,fn,danger){const b=el('button','opt'+(danger?' danger':''));b.appendChild(el('span',null,label));b.onclick=fn;box.appendChild(b)};
+  act(c.muted?'Unmute alerts':'Mute alerts',function(){closeSheet();muteG(c)});
+  if(isAdmin(c)){
+    act('Invite link',function(){inviteSheet(c)});
+    act('Edit name and description',function(){editGroup(c)});
+    act('Add people',function(){addPeople(c)});
+  }
+  if(c.kind==='group'||isAdmin(c))act(c.kind==='channel'?'Subscribers':'Members',function(){membersSheet(c)});
+  const e=el('div','hint',c.kind==='group'?'Group messages are private to members but not end-to-end encrypted.':'Channel messages are private to subscribers but not end-to-end encrypted.');
+  e.style.textAlign='left';box.appendChild(e);
+  act(c.kind==='channel'?'Leave channel':'Leave group',function(){closeSheet();ask('Leave '+c.name+'?','You will stop receiving messages.','Leave',function(){leaveG(c)})},true);
+  $('sheet').classList.add('on');
+}
+async function inviteSheet(c){
+  $('sh').textContent='Invite link';const box=$('disc');box.innerHTML='';
+  const t=el('div','last','Loading…');t.style.whiteSpace='normal';box.appendChild(t);$('sheet').classList.add('on');
+  let r;try{r=await sb.rpc('group_code',{gid:c.gid})}catch(e){r={error:e}}
+  if(r.error||!r.data){t.textContent='Could not load the link.';return}
+  const code=r.data;
+  t.textContent='Anyone with this link can join '+c.name+'. Share it only with people you trust.';
+  const u=el('div','last',inviteUrl(code));u.style.cssText='white-space:normal;word-break:break-all;margin:8px 0';box.appendChild(u);
+  const s=el('button','btn','Share link');s.style.cssText='width:100%;padding:12px;margin-bottom:8px';s.onclick=function(){shareText(c,code)};box.appendChild(s);
+  const cp=el('button','btn off','Copy code: '+code);cp.style.cssText='width:100%;padding:12px;margin-bottom:8px';cp.onclick=function(){try{navigator.clipboard.writeText(code).then(function(){toast('Code copied')})}catch(e){}};box.appendChild(cp);
+  const rs=el('button','btn off','Reset link (the old link stops working)');rs.style.cssText='width:100%;padding:12px';
+  rs.onclick=async function(){
+    let x;try{x=await sb.rpc('reset_join_code',{gid:c.gid})}catch(e){x={error:e}}
+    if(x.error){toast(errText(x.error));return}
+    toast('New link created');inviteSheet(c);
+  };
+  box.appendChild(rs);
+}
+function editGroup(c){
+  $('sh').textContent='Edit '+(c.kind==='channel'?'channel':'group');const box=$('disc');box.innerHTML='';
+  const n=document.createElement('input');n.className='fld';n.maxLength=60;n.value=c.name;n.placeholder='Name';box.appendChild(n);
+  const a=document.createElement('textarea');a.className='fld';a.maxLength=300;a.rows=3;a.value=c.about||'';a.placeholder='Description (optional)';box.appendChild(a);
+  let pub=c.isPublic;
+  let row=null;
+  if(c.kind==='channel'){
+    row=el('div','chips');const ch=el('button','chip'+(pub?' sel':''),pub?'Public: anyone can find and join':'Private: invite link only');
+    ch.onclick=function(){pub=!pub;ch.className='chip'+(pub?' sel':'');ch.textContent=pub?'Public: anyone can find and join':'Private: invite link only'};
+    row.appendChild(ch);box.appendChild(row);
+  }
+  const b=el('button','btn','Save');b.style.cssText='width:100%;padding:13px;margin-top:10px';
+  b.onclick=async function(){
+    const nm=n.value.trim();if(!nm){toast('Enter a name');return}
+    b.disabled=true;let r;try{r=await sb.rpc('update_group',{gid:c.gid,gname:nm,gabout:a.value.trim(),gpublic:pub})}catch(e){r={error:e}}
+    b.disabled=false;if(r.error){toast(errText(r.error));return}
+    c.name=nm;c.about=a.value.trim();c.isPublic=pub;closeSheet();setHeader(c);renderList();toast('Saved');
+  };
+  box.appendChild(b);$('sheet').classList.add('on');
+}
+async function membersSheet(c){
+  $('sh').textContent=c.kind==='channel'?'Subscribers':'Members';const box=$('disc');box.innerHTML='';
+  const wait=el('div','hint','Loading…');box.appendChild(wait);$('sheet').classList.add('on');
+  let r;try{r=await sb.from('group_members').select('user_id,role').eq('group_id',c.gid).order('joined_at',{ascending:true}).limit(200)}catch(e){r={error:e}}
+  if(r.error){wait.textContent='Could not load. Check your connection.';return}
+  const rows=(r.data||[]).slice().sort(function(a,b){const o={owner:0,admin:1,member:2};return o[a.role]-o[b.role]});
+  await needProfiles(rows.map(function(x){return x.user_id}));
+  box.innerHTML='';
+  rows.forEach(function(x){
+    const row=el('div','row flat zvmem');row.style.cursor='pointer';
+    row.innerHTML='<div class="av"></div><div class="grow"><div class="name"></div></div>';
+    const nm=nameOf(x.user_id);const av=row.querySelector('.av');av.style.background=colorFor(x.user_id);av.textContent=nm[0];
+    const n=row.querySelector('.name');n.textContent=nm;
+    if(x.role!=='member')n.appendChild(el('span','role',x.role));
+    row.onclick=function(){memberActions(c,x)};box.appendChild(row);
+  });
+  if(c.count>rows.length)box.appendChild(el('div','hint','Showing the first '+rows.length+' of '+c.count));
+}
+function memberActions(c,x){
+  const uid=me(),L=[];
+  if(x.user_id!==uid&&c.kind==='group')L.push({t:'Message '+nameOf(x.user_id),fn:function(){const ch=chatFor(x.user_id);openChat(ch)}});
+  if(c.role==='owner'&&x.user_id!==uid&&x.role!=='owner'){
+    L.push({t:x.role==='admin'?'Remove as admin':'Make admin',fn:async function(){
+      let r;try{r=await sb.rpc('set_member_role',{gid:c.gid,uid:x.user_id,newrole:x.role==='admin'?'member':'admin'})}catch(e){r={error:e}}
+      if(r.error){toast(errText(r.error));return}toast('Updated');membersSheet(c);
+    }});
+  }
+  if(isAdmin(c)&&x.user_id!==uid&&x.role!=='owner'&&!(c.role==='admin'&&x.role==='admin')){
+    L.push({t:'Remove from '+(c.kind==='channel'?'channel':'group'),danger:1,fn:async function(){
+      let r;try{r=await sb.rpc('remove_member',{gid:c.gid,uid:x.user_id})}catch(e){r={error:e}}
+      if(r.error){toast(errText(r.error));return}c.count=Math.max(1,c.count-1);setHeader(c);toast('Removed');membersSheet(c);
+    }});
+  }
+  if(!L.length)return;
+  opts(nameOf(x.user_id),L);
+}
+function pickPeople(box,exclude){
+  const sel2={};
+  const list=chats.filter(function(c){return c.uid&&!c.blocked&&exclude.indexOf(c.uid)<0});
+  const wrap=el('div','zvpick');
+  if(!list.length)wrap.appendChild(el('div','hint','Start a chat with people first, then you can add them here. You can also share an invite link after you create it.'));
+  list.forEach(function(c){
+    const r=el('div','row flat');r.style.cursor='pointer';
+    r.innerHTML='<div class="av"></div><div class="grow"><div class="name"></div></div><div class="sw"></div>';
+    const a=r.querySelector('.av');a.style.background=c.color;a.textContent=(c.name||'?')[0];r.querySelector('.name').textContent=c.name;
+    const sw=r.querySelector('.sw');
+    r.onclick=function(){if(sel2[c.uid]){delete sel2[c.uid];sw.classList.remove('on')}else{sel2[c.uid]=1;sw.classList.add('on')}};
+    wrap.appendChild(r);
+  });
+  box.appendChild(wrap);
+  return function(){return Object.keys(sel2)};
+}
+async function addPeople(c){
+  $('sh').textContent='Add people';const box=$('disc');box.innerHTML='';
+  const exclude=[me()];
+  const get=pickPeople(box,exclude);
+  const b=el('button','btn','Add');b.style.cssText='width:100%;padding:13px;margin-top:10px';
+  b.onclick=async function(){
+    const ids=get();if(!ids.length){toast('Choose at least one person');return}
+    b.disabled=true;let r;try{r=await sb.rpc('add_members',{gid:c.gid,member_ids:ids})}catch(e){r={error:e}}
+    b.disabled=false;if(r.error){toast(errText(r.error));return}
+    closeSheet();toast((r.data||0)+' added');loadGroups();
+  };
+  box.appendChild(b);$('sheet').classList.add('on');
+}
+
+/* ---------- create, join, find ---------- */
+function createSheet(kind){
+  $('sh').textContent=kind==='channel'?'New channel':'New group';const box=$('disc');box.innerHTML='';
+  const n=document.createElement('input');n.className='fld';n.maxLength=60;n.placeholder=kind==='channel'?'Channel name':'Group name';box.appendChild(n);
+  const a=document.createElement('textarea');a.className='fld';a.maxLength=300;a.rows=2;a.placeholder='Description (optional)';box.appendChild(a);
+  let pub=false,pr=null;
+  if(kind==='channel'){
+    const ch=el('button','chip','Private: invite link only');
+    ch.onclick=function(){pub=!pub;ch.className='chip'+(pub?' sel':'');ch.textContent=pub?'Public: anyone can find and join':'Private: invite link only'};
+    const w=el('div','chips');w.appendChild(ch);box.appendChild(w);
+    box.appendChild(el('div','hint','Only admins can post in a channel. Everyone else reads.'));
+  }
+  box.appendChild(el('div','hint','Add people from your chats (optional)'));
+  pr=pickPeople(box,[me()]);
+  const b=el('button','btn','Create');b.style.cssText='width:100%;padding:13px;margin-top:10px';
+  b.onclick=async function(){
+    const nm=n.value.trim();if(!nm){toast('Enter a name');return}
+    b.disabled=true;let r;
+    try{r=await sb.rpc('create_group',{gname:nm,gkind:kind,member_ids:pr(),gabout:a.value.trim()})}catch(e){r={error:e}}
+    if(r.error||!r.data){b.disabled=false;toast(errText(r.error));return}
+    const gid=r.data;
+    if(pub){try{await sb.rpc('update_group',{gid:gid,gname:nm,gabout:a.value.trim(),gpublic:true})}catch(e){}}
+    closeSheet();await loadGroups();
+    const c=G.list[gid];if(c){nav('chats');openChat(c)}
+  };
+  box.appendChild(b);$('sheet').classList.add('on');
+}
+function codeFrom(s){
+  s=String(s||'').trim();const m=s.match(/join=([A-Za-z0-9]{8,40})/);
+  if(m)return m[1];return /^[A-Za-z0-9]{8,40}$/.test(s)?s:null;
+}
+async function previewJoin(code){
+  let r;try{r=await sb.rpc('group_preview',{code:code})}catch(e){r={error:e}}
+  const g=r&&r.data&&r.data[0];
+  if(!g){note('Link not valid','This invite link or code is not valid any more. Ask for a new one.');return}
+  if(g.already){const c=G.list[g.id];closeSheet();if(c){nav('chats');openChat(c)}else note('Already joined','You are already in '+g.name+'.');return}
+  $('sh').textContent=g.kind==='channel'?'Join channel?':'Join group?';const box=$('disc');box.innerHTML='';
+  const top=el('div');top.style.cssText='text-align:center;margin-bottom:12px';
+  const av=el('div','av');av.style.cssText='width:64px;height:64px;margin:0 auto 8px;background:'+colorFor(g.id);av.innerHTML=ic('users');top.appendChild(av);
+  top.appendChild(el('div','name',g.name));
+  top.appendChild(el('div','last',g.member_count+(g.kind==='channel'?' subscribers':' members')));
+  if(g.about){const x=el('div','last',g.about);x.style.cssText='white-space:normal;margin-top:6px';top.appendChild(x)}
+  box.appendChild(top);
+  const b=el('button','btn','Join');b.style.cssText='width:100%;padding:13px';
+  b.onclick=async function(){
+    b.disabled=true;let x;try{x=await sb.rpc('join_group',{code:code})}catch(e){x={error:e}}
+    if(x.error){b.disabled=false;toast(errText(x.error));return}
+    closeSheet();await loadGroups();const c=G.list[x.data];if(c){nav('chats');openChat(c)}
+  };
+  box.appendChild(b);$('sheet').classList.add('on');
+}
+function joinSheet(){
+  $('sh').textContent='Join with a link or code';const box=$('disc');box.innerHTML='';
+  const i=document.createElement('input');i.className='fld';i.placeholder='Paste the invite link or code';i.autocomplete='off';box.appendChild(i);
+  const b=el('button','btn','Continue');b.style.cssText='width:100%;padding:13px';
+  b.onclick=function(){const c=codeFrom(i.value);if(!c){toast('That does not look like an invite link');return}previewJoin(c)};
+  box.appendChild(b);$('sheet').classList.add('on');setTimeout(function(){i.focus()},250);
+}
+function findChannels(){
+  $('sh').textContent='Find channels';const box=$('disc');box.innerHTML='';
+  const i=document.createElement('input');i.className='fld';i.placeholder='Search public channels';i.autocomplete='off';box.appendChild(i);
+  const res=el('div');res.style.cssText='max-height:46vh;overflow:auto';box.appendChild(res);
+  let t=0;
+  const run=async function(){
+    const s=i.value.trim();res.innerHTML='';if(s.length<2)return;
+    let r;try{r=await sb.rpc('find_channels',{q:s})}catch(e){r={error:e}}
+    res.innerHTML='';
+    if(r.error){res.appendChild(el('div','hint','Search is not available right now.'));return}
+    if(!(r.data||[]).length){res.appendChild(el('div','hint','No public channels match.'));return}
+    r.data.forEach(function(g){
+      const row=el('div','row flat');row.style.cursor='pointer';
+      row.innerHTML='<div class="av"></div><div class="grow"><div class="name"></div><div class="last"></div></div>';
+      const a=row.querySelector('.av');a.style.background=colorFor(g.id);a.innerHTML=ic('users');
+      row.querySelector('.name').textContent=g.name;row.querySelector('.last').textContent=g.member_count+' subscribers'+(g.about?' · '+g.about:'');
+      row.onclick=function(){previewJoin(g.join_code)};res.appendChild(row);
+    });
+  };
+  i.oninput=function(){clearTimeout(t);t=setTimeout(run,350)};
+  $('sheet').classList.add('on');setTimeout(function(){i.focus()},250);
+}
+window.zvGroupRows=function(box){
+  [['New group','Chat with up to 1000 people','users',function(){createSheet('group')}],
+   ['New channel','Broadcast to any number of subscribers','users',function(){createSheet('channel')}],
+   ['Find public channels','Search and subscribe','users',findChannels],
+   ['Join with a link or code','Paste an invite','users',joinSheet]].forEach(function(x){
+    const c=el('div','row flat');c.style.cursor='pointer';
+    c.innerHTML='<div class="av" style="background:var(--accent)">'+ic(x[2])+'</div><div class="grow"><div class="name"></div><div class="last"></div></div>';
+    c.querySelector('.name').textContent=x[0];c.querySelector('.last').textContent=x[1];
+    c.onclick=x[3];box.appendChild(c);
+  });
+};
+
+/* ---------- backup and export ---------- */
+function fmtDate(d){return d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}
+async function pages(build){
+  const out=[];
+  for(let off=0;off<50000;off+=1000){
+    const r=await build().range(off,off+999);
+    if(r.error)throw r.error;
+    const d=r.data||[];out.push.apply(out,d);if(d.length<1000)break;
+  }
+  return out;
+}
+async function exportAll(){
+  if(!LIVE||!A.user)return;
+  toast('Preparing your backup…');
+  const uid=me();let text='ZYVORLI CHAT BACKUP\nExported: '+fmtDate(new Date())+'\nAccount: @'+((P&&P.username)||'')+'\nThis file is not encrypted. Keep it somewhere safe.\nPhotos, voice messages and files are not included, only their names.\n';
+  try{
+    const rows=await pages(function(){return sb.from('messages').select('id,sender,recipient,body,created_at,read_at,att_path,att_name,att_type,att_size,att_dur,call_kind,call_status,call_dur,edited_at,deleted_at,reply_to').or('sender.eq.'+uid+',recipient.eq.'+uid).order('created_at',{ascending:true})});
+    const by={};rows.forEach(function(r){const o=r.sender===uid?r.recipient:r.sender;(by[o]=by[o]||[]).push(r)});
+    await needProfiles(Object.keys(by));
+    for(const o of Object.keys(by)){
+      text+='\n=== Chat with '+nameOf(o)+' ===\n';
+      for(const r of by[o]){
+        const m=toMsg(r,uid);if(window.zvDecMsg)await zvDecMsg(m);
+        let t=m.text;
+        if(m.type==='att')t='['+(/^image\//.test(m.mime||'')?'Photo':/^audio\//.test(m.mime||'')?'Audio':'File')+': '+(m.name||'')+']';
+        else if(m.type==='call')t='[Call]';
+        else if(m.type==='deleted')t='[Message deleted]';
+        text+='['+fmtDate(m.t)+'] '+(m.in?nameOf(o):'You')+': '+t+'\n';
+      }
+    }
+    for(const id of Object.keys(G.list)){
+      const c=G.list[id];
+      const gr=await pages(function(){return sb.from('group_messages').select(COLS).eq('group_id',id).order('created_at',{ascending:true})});
+      await needProfiles(gr.map(function(r){return r.sender}));
+      text+='\n=== '+(c.kind==='channel'?'Channel':'Group')+': '+c.name+' ===\n';
+      gr.forEach(function(r){
+        const m=gMsg(r,uid);let t=m.text;
+        if(m.type==='att')t='['+(/^image\//.test(m.mime||'')?'Photo':/^audio\//.test(m.mime||'')?'Audio':'File')+': '+(m.name||'')+']';
+        if(m.type==='sys')text+='['+fmtDate(m.t)+'] '+t+'\n';
+        else text+='['+fmtDate(m.t)+'] '+(m.in?nameOf(r.sender):'You')+': '+t+'\n';
+      });
+    }
+  }catch(e){toast('Could not finish the backup. Check your connection and try again.');return}
+  const blob=new Blob([text],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='zyvorli-backup-'+new Date().toISOString().slice(0,10)+'.txt';
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
+  toast('Backup saved to your downloads');
+}
+window.zvExportAll=exportAll;
+function backupInfo(){
+  note('How your chats are backed up','Your chats are saved on Zyvorli’s servers all the time. If you lose your phone, log in on a new one and your chats come back.\n\nText messages in one-to-one chats are end-to-end encrypted, so on a new phone you also need your backup passphrase (Settings, Security) to read the old ones. Group messages are not end-to-end encrypted, so they come back with no passphrase.\n\nPhotos and files are kept on the server too. “Export my chats” saves a text copy you can keep yourself.');
+}
+const oldSG=window.zvSecurityGroups;
+window.zvSecurityGroups=function(grp,info,tog,o){
+  try{if(window.zvPushRows)grp('Alerts when the app is closed',zvPushRows(info))}catch(e){}
+  grp('Chat backup',[
+    info('Automatic backup','On',backupInfo),
+    info('Export my chats','Save as a text file',exportAll)
+  ]);
+  if(oldSG)return oldSG.apply(this,arguments);
+};
+
+/* ---------- start-up ---------- */
+const oldStart=window.startLive;
+window.startLive=async function(){
+  const first=LIVE&&A.user&&RT.uid!==A.user.id;
+  const r=await oldStart.apply(this,arguments);
+  if(first&&RT.uid){
+    G.uid=RT.uid;hydrate();subscribe();loadGroups();loadReactions();
+    if(!G.bound){
+      G.bound=true;
+      document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&RT.uid){loadGroups();loadReactions()}});
+      window.addEventListener('online',function(){subscribe();loadGroups()});
+    }
+    if(joinCode){const c=joinCode;joinCode=null;setTimeout(function(){previewJoin(c)},1800)}
+  }
+  return r;
+};
+const oldOut=window.zvOnLogout;
+window.zvOnLogout=function(){
+  try{if(G.ch){sb.removeChannel(G.ch);G.ch=null}}catch(e){}
+  G.list={};RX.m={};
+  return oldOut?oldOut.apply(this,arguments):undefined;
+};
+/* header tap opens group info */
+(function(){
+  const h=q('cname');if(h&&h.parentNode)h.parentNode.addEventListener('click',function(){if(cur&&cur.gid)groupInfo(cur)});
+  const av=q('cav');if(av)av.addEventListener('click',function(){if(cur&&cur.gid)groupInfo(cur)});
+})();
+/* invite links: #join=<code> */
+(function(){
+  const m=String(location.hash).match(/join=([A-Za-z0-9]{8,40})/);
+  if(m){joinCode=m[1];try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+})();
+window.zvGroups={load:loadGroups,list:function(){return G.list},react:react,previewJoin:previewJoin,_G:G,_RX:RX,exportAll:exportAll,onGIns:onGIns,onGUpd:onGUpd};
 })();
 
 </script>

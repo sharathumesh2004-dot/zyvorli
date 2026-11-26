@@ -7,6 +7,8 @@ window.ZV_CONFIG = {
   // Free option: metered.ca Open Relay. Paste your credentials URL below, for example
   // turnApi: 'https://YOURAPP.metered.live/api/v1/turn/credentials?apiKey=YOURKEY'
   turnApi: '',
+  // Public key for phone alerts (safe to be public)
+  vapidPublic: 'BLzgf2c2vOJnMVBSUxse5v-fRX-88Gv0ckOyHiYxJqkEF6QuW1BUlTBRFSUVIlN7SAm3UBYGcJqWLUUldPzMiK0',
   // Legal contact shown on the Privacy Policy and Terms pages (fill these in before launch)
   grievanceName: '',
   grievanceEmail: '',
