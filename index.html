@@ -3798,7 +3798,10 @@ function css(){
     '.zvrxp button{font-size:26px;padding:6px 8px;border-radius:14px;background:#ffffff14;flex:1}',
     '.zvrxp button.on{background:var(--accent)}',
     '.zvmem .role{font-size:11px;opacity:.7;margin-left:6px}',
-    '.zvpick{max-height:30vh;overflow:auto}'
+    '.zvpick{max-height:30vh;overflow:auto}',
+    '#chat .bar .grow{min-width:0;flex:1 1 auto}',
+    '#chat .bar .grow .name,#chat .bar .grow .typing{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}',
+    '#chat .bar>button{flex:none}'
   ].join('\n');
   document.head.appendChild(st);
 }
@@ -4503,13 +4506,67 @@ function backupInfo(){
 }
 const oldSG=window.zvSecurityGroups;
 window.zvSecurityGroups=function(grp,info,tog,o){
-  try{if(window.zvPushRows)grp('Alerts when the app is closed',zvPushRows(info))}catch(e){}
+  try{if(window.zvPushRows){const pr=zvPushRows(info);pr.push(info('Run alert checkup','Finds why alerts are not arriving',checkup));grp('Alerts when the app is closed',pr)}}catch(e){}
   grp('Chat backup',[
     info('Automatic backup','On',backupInfo),
     info('Export my chats','Save as a text file',exportAll)
   ]);
   if(oldSG)return oldSG.apply(this,arguments);
 };
+
+/* ---------- alert checkup: finds exactly why phone alerts are not arriving ---------- */
+function showLines(title,lines,tail){
+  $('sh').textContent=title;const box=$('disc');box.innerHTML='';
+  lines.forEach(function(l){const d=el('div','last',l);d.style.cssText='white-space:normal;margin:0 0 9px;font-size:14.5px;line-height:1.4';box.appendChild(d)});
+  if(tail){const t=el('div','hint',tail);t.style.textAlign='left';box.appendChild(t)}
+  const b=el('button','btn','OK');b.style.cssText='width:100%;padding:12px;margin-top:8px';b.onclick=closeSheet;box.appendChild(b);
+  $('sheet').classList.add('on');
+}
+async function checkup(){
+  const L=[],OK='✔ ',NO='✘ ';let stop=false;
+  const draw=function(t){showLines('Alert checkup',L.concat(t?['…'+t]:[]))};
+  draw('checking');
+  const perm=('Notification' in window)?Notification.permission:'unsupported';
+  if(perm==='unsupported')L.push(NO+'This browser cannot show alerts. Use Chrome on Android, or on iPhone add Zyvorli to the Home Screen first.'),stop=true;
+  else if(perm==='denied')L.push(NO+'Alerts are blocked. Open your phone Settings, Apps, Chrome (or Zyvorli), Notifications, and turn them on. Then run this again.'),stop=true;
+  else if(perm==='default'){
+    draw('asking permission');
+    try{const r=await Notification.requestPermission();if(r==='granted')L.push(OK+'You allowed alerts.');else{L.push(NO+'You did not allow alerts.');stop=true}}catch(e){stop=true;L.push(NO+'Could not ask for permission.')}
+  }else L.push(OK+'Alerts are allowed on this phone.');
+  if(!stop){
+    if(!(window.ZV_CONFIG&&ZV_CONFIG.vapidPublic)){L.push(NO+'The app files on GitHub are old (no alert key in config.js). Upload the v1.0 zip again.');stop=true}
+    else L.push(OK+'App files are the new version.');
+  }
+  let sub=null;
+  if(!stop){
+    draw('registering this phone');
+    try{if(window.zvPush)await zvPush.ensure()}catch(e){}
+    try{const reg=await navigator.serviceWorker.getRegistration();sub=reg&&await reg.pushManager.getSubscription()}catch(e){}
+    if(sub)L.push(OK+'This phone is registered for alerts.');
+    else{L.push(NO+'This phone could not register. Close all Zyvorli tabs, reopen it from the Home Screen icon, and try again.');stop=true}
+  }
+  if(!stop){
+    draw('asking the server to send you a test alert');
+    let r;try{r=await sb.rpc('push_test')}catch(e){r={error:e}}
+    if(r.error){L.push(NO+'The database does not have the alert checkup yet. Run SQL parts 1 to 8 in Supabase.');stop=true}
+    else if(r.data==='no_subscription'){L.push(NO+'The server has no record of this phone. Turn Message notifications off and on in Settings, then run this again.');stop=true}
+    else if(r.data==='no_url'){L.push(NO+'The database does not know where the alert sender is. Run SQL part 7 again.');stop=true}
+    else if(/^sent/.test(r.data||'')){
+      draw('waiting for the server reply');
+      await new Promise(function(res){setTimeout(res,4500)});
+      let c;try{c=await sb.rpc('push_check')}catch(e){c={error:e}}
+      const s=c&&c.data&&c.data.status,body=(c&&c.data&&c.data.body)||'';
+      if(s===200||s===204)L.push(OK+'The server accepted the alert and sent it.'),L.push('NOW: press the Home button or lock the screen. The alert should show within a few seconds. (Alerts are hidden while Zyvorli is open on screen, because you already see the message.)');
+      else if(s===401&&/jwt/i.test(body))L.push(NO+'The alert sender is blocking the database because “Verify JWT” is still ON. In Supabase open Edge Functions, your function, Settings, turn Verify JWT OFF and Save.');
+      else if(s===401)L.push(NO+'The alert sender rejected the secret. Run SQL part 7 again, then run this again.');
+      else if(s===404)L.push(NO+'No alert sender was found at the address the database uses. The function name must match the last line of SQL part 7 (clever-api). Check the name in Edge Functions.');
+      else if(s)L.push(NO+'The alert sender had an error ('+s+'). Most likely the 3 secrets (VAPID keys) are missing or wrong. Check Edge Functions, Secrets. Detail: '+body.slice(0,120));
+      else L.push(NO+'No reply from the alert sender yet. Make sure the pg_net extension is ON (Database, Extensions) and the function is deployed. Run this again in a minute.');
+    }
+  }
+  showLines('Alert checkup',L,'Calls also need alerts to work: when your phone is locked, an incoming call rings only through this alert.');
+}
+window.zvAlertCheckup=checkup;
 
 /* ---------- start-up ---------- */
 const oldStart=window.startLive;
